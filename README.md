@@ -178,6 +178,21 @@ all providers on the 0–100 scale:
 python3 -m enigmaforge.harness --providers benchmark.json --out runs/harness
 ```
 
+To benchmark the GLMs directly on your [Z.ai Standard API account](https://docs.z.ai/guides/overview/quick-start),
+set `ZAI_API_KEY` in your shell or the gitignored `.env` file. From the checkout
+with the pilot corpus, run:
+
+```bash
+set -a; . ./.env; set +a  # omit if ZAI_API_KEY is already exported
+: "${ZAI_API_KEY:?Set a Z.ai Standard API key before running}"
+python3 -m enigmaforge.harness --providers providers-v3-zai.json --skip-generate
+```
+
+This opt-in profile runs the three GLMs (600 items each) against Z.ai's
+standard endpoint, not the Coding Plan endpoint. `zai-direct-` labels keep
+their cached answers separate from OpenRouter results. OpenRouter's cost
+and reasoning-budget extensions are not sent. No results are published by this command.
+
 The config file is either a bare JSON list of providers (the cohort then
 comes from CLI flags — `--instances` (default 6), `--sizes` comma list
 cycled across instances, `--genre` (`auto` derives it from the seed),
