@@ -178,6 +178,13 @@ all providers on the 0–100 scale:
 python3 -m enigmaforge.harness --providers benchmark.json --out runs/harness
 ```
 
+The leaderboard chart's **Models** dropdown defaults to **All**. **Recent**
+shows models released within the past three calendar months (UTC), without
+filtering the tables. When adding a model, record its ISO release date under
+its benchmark provider name in `enigmaforge/model-release-dates.json`
+(initial source: [models.dev](https://models.dev/api.json), `release_date`).
+Models without a known release date appear only under All.
+
 To benchmark the GLMs directly on your [Z.ai Standard API account](https://docs.z.ai/guides/overview/quick-start),
 set `ZAI_API_KEY` in your shell or the gitignored `.env` file. From the checkout
 with the pilot corpus, run:

@@ -560,7 +560,7 @@ _PALETTE = ["#4f9cf0", "#2f7d4f", "#d97706", "#9333ea", "#dc2626", "#0891b2",
             "#65a30d", "#db2777", "#7c3aed", "#ca8a04"]
 
 
-def _chart(cats, series, *, signed=False, max_label=28, annotate=False, side=None, side_label=""):
+def _chart(cats, series, *, signed=False, max_label=28, annotate=False, side=None, side_label="", release_dates=None):
     """Static inline SVG grouped horizontal bar chart.
 
     cats: ordered category labels; series: list of (name, {cat: value|None})
@@ -593,6 +593,8 @@ def _chart(cats, series, *, signed=False, max_label=28, annotate=False, side=Non
                      f'fill="#8a94a8">{_escape(side_label)}</text>')
     y = 4
     for cat in cats:
+        if release_dates is not None:
+            parts.append(f'<g data-release="{_escape(release_dates.get(cat, ""))}">')
         label = _escape(str(cat)[:max_label])
         parts.append(f'<text x="{label_w - 8}" y="{y + group_h / 2}" text-anchor="end" '
                      f'dominant-baseline="middle" font-size="11" fill="#c1d7f5">{label}</text>')
@@ -614,16 +616,19 @@ def _chart(cats, series, *, signed=False, max_label=28, annotate=False, side=Non
             parts.append(f'<text x="{origin + span + 44}" y="{y + group_h / 2}" '
                          f'dominant-baseline="middle" font-size="10" '
                          f'fill="#93a2bd">{_escape(side[cat])}</text>')
+        if release_dates is not None:
+            parts.append('</g>')
         y += group_h + group_gap
     legend_y = chart_h - 14
     lx = label_w
+    parts.append('<g class="chart-legend">')
     for si, (name, _) in enumerate(series):
         parts.append(f'<rect x="{lx}" y="{legend_y - 4}" width="12" height="10" '
                      f'fill="{_PALETTE[si % len(_PALETTE)]}"/>')
         parts.append(f'<text x="{lx + 16}" y="{legend_y + 3}" font-size="10" '
                      f'fill="#c1c8d4">{_escape(name)}</text>')
         lx += 16 + len(name) * 6 + 24
-    parts.append('</svg>')
+    parts.append('</g></svg>')
     return ''.join(parts)
 
 
@@ -659,6 +664,7 @@ def _score_chart_picker(rows):
     """Dropdown + one pre-rendered chart per score. Switching is pure
     visibility toggling — no data crosses into JavaScript."""
     models = [r for r in rows if not r["provider"].startswith("baseline:")]
+    dates = json.loads(Path(__file__).with_name("model-release-dates.json").read_text())
     side = {r["provider"]: (f"${r['recorded_attempt_cost']:.2f}"
                             if _number(r.get("recorded_attempt_cost")) else "—")
             for r in models}
@@ -674,7 +680,7 @@ def _score_chart_picker(rows):
                 -(r["scores_100"][key] or 0)))
             values = {r["provider"]: r["scores_100"][key] for r in ordered}
             chart = _chart([r["provider"] for r in ordered],
-                           [(label, values)], annotate=True, side=side)
+                           [(label, values)], annotate=True, side=side, release_dates=dates)
         hidden = "" if i == 0 else " hidden"
         panes.append(f'<div id="scoreview-{key}"{hidden}>'
                      + (f'<p class="scale-note">{_escape(title)}</p>' if title else '')
@@ -684,7 +690,10 @@ def _score_chart_picker(rows):
     select = ('<label class="score-picker">Score: <select id="score-select" '
               'aria-label="Choose the score to display">' + ''.join(options) +
               '</select></label>')
-    return select + ''.join(panes)
+    scope = ('<label class="score-picker">Models: <select id="model-scope">'
+             '<option value="all">All</option><option value="recent">Recent (past 3 months)</option>'
+             '</select></label><p id="recent-empty" hidden>No models with a known release date in the past three months.</p>')
+    return select + scope + ''.join(panes)
 
 
 def _metric_cell(estimate):
@@ -794,6 +803,35 @@ function applyHash() {
 }
 if (scoreSelect) {
   const views = [...document.querySelectorAll('[id^="scoreview-"]')];
+  const scope = document.getElementById("model-scope");
+  scope.addEventListener("change", () => {
+    const now = new Date();
+    const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 1));
+    const lastDay = new Date(Date.UTC(cutoff.getUTCFullYear(), cutoff.getUTCMonth() + 1, 0)).getUTCDate();
+    cutoff.setUTCDate(Math.min(now.getUTCDate(), lastDay));
+    const start = cutoff.toISOString().slice(0, 10), end = now.toISOString().slice(0, 10);
+    let any = false;
+    for (const view of views) {
+      const svg = view.querySelector("svg");
+      if (!svg) continue;
+      const rows = svg.querySelectorAll("g[data-release]");
+      const box = svg.viewBox.baseVal;
+      const fullHeight = Number(svg.dataset.fullHeight ||= box.height);
+      const stride = (fullHeight - 34) / rows.length;
+      let skipped = 0;
+      for (const row of rows) {
+        const date = row.dataset.release;
+        const visible = scope.value === "all" || (date >= start && date <= end);
+        row.style.display = visible ? "" : "none";
+        row.setAttribute("transform", `translate(0 ${-skipped * stride})`);
+        if (visible) any = true; else skipped++;
+      }
+      svg.querySelector(".chart-legend").setAttribute("transform", `translate(0 ${-skipped * stride})`);
+      box.height = fullHeight - skipped * stride;
+      svg.style.display = skipped === rows.length ? "none" : "";
+    }
+    document.getElementById("recent-empty").hidden = scope.value !== "recent" || any;
+  });
   const show = key => views.forEach(v => v.hidden = v.id !== "scoreview-" + key);
   scoreSelect.addEventListener("change", () => {
     show(scoreSelect.value);
